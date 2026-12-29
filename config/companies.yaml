@@ -1,0 +1,46 @@
+# Your watchlist. Edit freely; changes apply on the next refresh.
+#   size:    startup | mid | large
+#   board:   kind:slug for a public job board (greenhouse, lever, ashby, smartrecruiters, workable)
+#   browser: search page opened in a real Chrome window by "Check browser sites"
+#   search:  link shown in the app so you can check the company yourself
+companies:
+  # Embedded, hardware, robotics
+  - {name: Tesla, size: large, search: "https://www.tesla.com/careers/search/?type=3", browser: "https://www.tesla.com/careers/search/?type=3"}
+  - {name: AMD, size: large, search: "https://careers.amd.com/careers-home/jobs?keywords=intern", browser: "https://careers.amd.com/careers-home/jobs?keywords=intern"}
+  - {name: Amazon, size: large, search: "https://www.amazon.jobs/en/search?base_query=intern"}
+  - {name: NVIDIA, size: large, search: "https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite?q=intern", browser: "https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite?q=intern"}
+  - {name: Analog Devices, size: large, search: "https://analogdevices.wd1.myworkdayjobs.com/External?q=intern", browser: "https://analogdevices.wd1.myworkdayjobs.com/External?q=intern"}
+  - {name: Qualcomm, size: large, search: "https://careers.qualcomm.com/careers?query=intern", browser: "https://careers.qualcomm.com/careers?query=intern"}
+  - {name: Texas Instruments, size: large, search: "https://careers.ti.com/en/sites/CX/jobs?keyword=intern", browser: "https://careers.ti.com/en/sites/CX/jobs?keyword=intern"}
+  - {name: Apple, size: large, search: "https://jobs.apple.com/en-us/search?team=internships-STDNT-INTRN", browser: "https://jobs.apple.com/en-us/search?team=internships-STDNT-INTRN"}
+  - {name: Intel, size: large, search: "https://intel.wd1.myworkdayjobs.com/External?q=intern"}
+  - {name: NXP, size: large, search: "https://nxp.wd3.myworkdayjobs.com/careers?q=intern"}
+  - {name: SpaceX, size: large, board: "greenhouse:spacex", search: "https://www.spacex.com/careers/jobs?type=intern"}
+  - {name: Boston Dynamics, size: mid, search: "https://bostondynamics.wd1.myworkdayjobs.com/Boston_Dynamics?q=intern"}
+  - {name: Zoox, size: mid, board: "lever:zoox", search: "https://jobs.lever.co/zoox?commitment=Intern"}
+  - {name: Zipline, size: mid, search: "https://www.flyzipline.com/careers"}
+  - {name: Waymo, size: mid, search: "https://careers.withwaymo.com/jobs/search?query=intern"}
+  - {name: Figure, size: mid, search: "https://www.figure.ai/careers"}
+  - {name: Anduril, size: mid, search: "https://www.anduril.com/open-roles"}
+  - {name: Skydio, size: mid, search: "https://www.skydio.com/careers"}
+  - {name: Clearpath Robotics, size: mid, search: "https://clearpathrobotics.com/careers/"}
+  - {name: Bosch Group, size: large, board: "smartrecruiters:BoschGroup", search: "https://jobs.smartrecruiters.com/BoschGroup"}
+  # Software
+  - {name: Google, size: large, search: "https://www.google.com/about/careers/applications/jobs/results?employment_type=INTERN"}
+  - {name: Microsoft, size: large, search: "https://jobs.careers.microsoft.com/global/en/search?q=intern"}
+  - {name: Meta, size: large, search: "https://www.metacareers.com/jobs?q=intern"}
+  - {name: Stripe, size: large, search: "https://stripe.com/jobs/search?query=intern"}
+  - {name: Shopify, size: large, search: "https://www.shopify.com/careers"}
+  - {name: Databricks, size: large, search: "https://www.databricks.com/company/careers/open-positions"}
+  # Business
+  - {name: RBC, size: large, search: "https://jobs.rbc.com/ca/en/search-results?keywords=intern"}
+  - {name: Deloitte, size: large, search: "https://apply.deloitte.com/en_US/careers/SearchJobs/intern"}
+  - {name: JPMorgan Chase, size: large, search: "https://careers.jpmorgan.com/us/en/students/programs"}
+  - {name: Procter & Gamble, size: large, search: "https://www.pgcareers.com/global/en/search-results?keywords=intern"}
+
+# Extra job sites to open yourself. Use the clipper to save postings from them.
+manual_sites:
+  - {name: LinkedIn, url: "https://www.linkedin.com/jobs/search/?keywords={query}%20intern"}
+  - {name: Handshake, url: "https://app.joinhandshake.com/job-search?query={query}%20intern"}
+  - {name: Indeed, url: "https://www.indeed.com/jobs?q={query}+intern"}
+  - {name: Wellfound, url: "https://wellfound.com/jobs"}
