@@ -19,7 +19,7 @@ def feed(n): return {"name": n, "label": n.title(), "kind": "table", "url": f"ht
 def test_registry_file_is_valid_and_stable():
     d = registry.load()
     assert registry.dump(d) == registry.config.SOURCES.read_text()
-    assert len({x["name"] for x in d["feeds"]}) == len(d["feeds"]) and all(x["kind"] in ("listings", "table") for x in d["feeds"])
+    assert len({x["name"] for x in d["feeds"]}) == len(d["feeds"]) and all(x["kind"] in ("listings", "table", "companies") for x in d["feeds"])
 
 
 @pytest.mark.parametrize("change,why", [({}, ""), ({"open": 10}, "only 10 open"), ({"age": 30}, "30 days old"), ({"age": None}, "dates"), ({"new": 3}, "only 3 postings"), ({"companies": 2}, "2 companies"), ({"bad_links": 50}, "unusable"), ({"own_site": 0.9}, "own site")])
@@ -62,7 +62,7 @@ def test_search_adds_only_what_qualifies(monkeypatch):
     items = [repo("new/list"), repo("copy/list"), repo("tiny/list", 3), repo("a-fork/list", fork=True), repo("have/list"), repo("Spam/List"), repo("old/list", pushed_at="2020-01-01T00:00:00Z")]
 
     class F:
-        async def get(self, url, **k): return type("R", (), {"raise_for_status": lambda s: None, "json": lambda s: {"items": items}})()
+        async def get(self, url, **k): return type("R", (), {"status_code": 200, "raise_for_status": lambda s: None, "json": lambda s: {"items": items}})()
 
     async def read(f, kind, url):
         if kind == "listings": raise ValueError
@@ -76,3 +76,18 @@ def test_search_adds_only_what_qualifies(monkeypatch):
 
 def test_queries_follow_the_season():
     assert "summer 2027 internships" in sc.queries(date(2026, 12, 1)) and "summer 2027 internships" in sc.queries(date(2027, 3, 1)) and "summer 2028 internships" in sc.queries(date(2027, 8, 1))
+
+@pytest.mark.parametrize("code,added", [(404, False), (200, True), (429, True)])
+def test_lists_of_dead_links_are_not_added(monkeypatch, code, added):
+    import time
+    item = {"full_name": "new/list", "html_url": "https://github.com/new/list", "default_branch": "main", "fork": False, "stargazers_count": 500,
+            "pushed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 3600))}
+
+    class F:
+        async def get(self, url, **k): return type("R", (), {"status_code": code, "raise_for_status": lambda s: None, "json": lambda s: {"items": [item]}})()
+
+    async def read(f, kind, url): return [raw(str(i), company=f"Co {i}", url=f"https://co{i}.com/jobs/1", posted_at=NOW) for i in range(100)]
+    monkeypatch.setattr(sc, "_read", read)
+    d = data(); rep = []
+    asyncio.run(sc.find_feeds(F(), d, {"x"}, NOW, rep, date(2026, 12, 29)))
+    assert bool(d["feeds"]) == added and (added or "100% of the links we sampled are dead" in rep[0])

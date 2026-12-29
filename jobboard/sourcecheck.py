@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import random
 import re
 from collections import Counter
 import time
@@ -23,6 +24,8 @@ MIN_JOBS = 40
 MIN_NEW = 25            # postings no other source had
 MAX_ADDED = 3           # per run, so each change stays easy to review
 _ACTIVE_DAYS = 14
+SAMPLE = 40
+MAX_DEAD = 0.15         # share of a sample of its new links that lead nowhere
 
 
 def judge(jobs: list[RawJob], known: set[str], now: float) -> dict:
@@ -58,7 +61,7 @@ def verdict(q: dict) -> str:
 def queries(today: date) -> list[str]:
     # Lists for the next summer appear around July.
     y = today.year + (today.month >= 7)
-    return [f"summer {y} internships", f"{y} internships", f"internships {y} canada", f"hardware internships {y}", f"business internships {y}", f"summer {y + 1} internships"]
+    return [f"summer {y} internships", f"{y} internships", f"internships {y} canada", f"hardware internships {y}", f"business internships {y}", f"summer {y + 1} internships", "topic:internships", f"topic:internship {y}"]
 
 
 def _repo(url: str) -> str:
@@ -135,7 +138,7 @@ async def find_feeds(f: Fetcher, data: dict, known: set[str], now: float, report
     async def assess(x):
         base = f"{RAW}/{quote(x['full_name'])}/{quote(x['default_branch'])}"
         why = "no list we can read"
-        for kind, path in (("listings", ".github/scripts/listings.json"), ("table", "README.md")):
+        for kind, path in (("listings", ".github/scripts/listings.json"), ("table", "README.md"), ("companies", "README.md")):
             try:
                 jobs = [j for j in await _read(f, kind, f"{base}/{path}") if is_internship(j.title)]
             except Blocked as e:
@@ -147,12 +150,26 @@ async def find_feeds(f: Fetcher, data: dict, known: set[str], now: float, report
             if not why:
                 return x, kind, f"{base}/{path}", q, jobs, ""
         return x, None, None, None, [], why
+
+    async def dead_share(jobs):
+        """Share of dead links in a sample. Sites that refuse us say nothing either way."""
+        fresh = [j.url for j in jobs if j.active and canonical_url(j.url) not in known]
+        async def status(url):
+            try:
+                return (await f.get(url)).status_code
+            except Exception:
+                return 0
+        codes = await asyncio.gather(*(status(u) for u in random.Random(0).sample(fresh, min(SAMPLE, len(fresh)))))
+        told = [c in (404, 410) for c in codes if c == 200 or c in (404, 410)]
+        return sum(told) / len(told) if len(told) >= 10 else 0
     results = await asyncio.gather(*(assess(x) for x in repos.values()))
     good = sorted((r for r in results if r[1]), key=lambda r: -r[3]["new"])
     added = 0
     for x, kind, url, _, jobs, _ in good:
         q = judge(jobs, known, now)         # again, because an earlier addition may already cover it
         why = verdict(q) or ("more than enough added this week" if added >= MAX_ADDED else "")
+        if not why and (dead := await dead_share(jobs)) > MAX_DEAD:
+            why = f"{dead:.0%} of the links we sampled are dead"
         if why:
             report.append(f"- Skipped [{x['full_name']}]({x['html_url']}): {why}")
             continue
