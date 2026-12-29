@@ -71,3 +71,10 @@ def test_failed_source_does_not_stop_others(store, monkeypatch):
     assert len(rows(store)) == 2
     st = {r["name"]: r["ok"] for r in rows(store, "SELECT * FROM source_status")}
     assert st["simplify"] == 1 and st["amazon"] == 0
+
+
+def test_board_limit_leaves_the_rest_for_later():
+    from jobboard import pipeline
+    due = [{"kind": "greenhouse", "slug": str(i)} for i in range(500)] + [{"kind": "lever", "slug": "x"}]
+    keep, later = pipeline._capped(due)
+    assert len(keep) == 451 and keep[0]["slug"] == "0" and keep[-1]["kind"] == "lever" and later["greenhouse"] == 50

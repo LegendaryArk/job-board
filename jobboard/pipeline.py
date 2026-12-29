@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections import Counter
 import logging
 import re
 import threading
@@ -21,6 +22,7 @@ from .sources import boards, feeds, hn, registry
 log = logging.getLogger("jobboard")
 RULES = 3            # raise when classification rules change
 BOARD_INTERVAL = 10 * 3600
+MAX_BOARDS = {"greenhouse": 450}       # per run; it starts refusing requests at around 500
 _TAGS = {"p", "br", "ul", "ol", "li", "b", "strong", "i", "em", "h1", "h2", "h3", "h4", "h5", "div", "span", "a", "table", "tr", "td", "th", "tbody", "thead"}
 
 
@@ -306,6 +308,18 @@ def explain(e: BaseException) -> str:
     return str(e) if isinstance(e, Blocked) else f"{type(e).__name__}: {e}"
 
 
+def _capped(due: list) -> tuple[list, Counter]:
+    """Stay under each job board's request limit. Boards left out are the most recently checked, so they go first next time."""
+    seen, keep, later = Counter(), [], Counter()
+    for b in due:
+        seen[b["kind"]] += 1
+        if seen[b["kind"]] <= MAX_BOARDS.get(b["kind"], 10**6):
+            keep.append(b)
+        else:
+            later[b["kind"]] += 1
+    return keep, later
+
+
 async def _run(force: bool, links: int = 0) -> None:
     sync_watchlist()
     with db.connect() as c:
@@ -362,6 +376,7 @@ async def _run(force: bool, links: int = 0) -> None:
 
         with db.connect() as c:
             due = c.execute("SELECT * FROM boards WHERE (polled_at IS NULL OR polled_at<?) AND (fails<4 OR polled_at<?) ORDER BY origin='watchlist' DESC, polled_at", (db.now() - (0 if force else BOARD_INTERVAL), db.now() - 7 * 86400)).fetchall()
+        due, later = _capped(due)
         progress.set(step="Company job boards", done=0, total=len(due))
         queue: asyncio.Queue = asyncio.Queue()
 
@@ -398,7 +413,7 @@ async def _run(force: bool, links: int = 0) -> None:
             for kind in boards.KINDS:
                 n, bad, found = c.execute("SELECT count(*), sum(fails>0), sum(found) FROM boards WHERE kind=?", (kind,)).fetchone()
                 refused = failed.get(kind, [])
-                _status(c, kind, len(refused) <= n * 0.1, found or 0, (f"{refused[0]}; {len(refused)} boards not checked" if refused else f"{n} company boards" + (f", {bad} unavailable" if bad else "")))
+                _status(c, kind, len(refused) <= n * 0.1, found or 0, (f"{refused[0]}; {len(refused)} boards not checked" if refused else f"{n} company boards" + (f", {bad} unavailable" if bad else "") + (f", {later[kind]} left for the next run" if later[kind] else "")))
 
         await _details(f)
         if links:
