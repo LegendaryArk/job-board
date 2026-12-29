@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Save job</title><link rel="stylesheet" href="/static/style.css"></head>
+<body><main><form id="f" class="page" style="max-width:620px">
+<h1>Save this job</h1><p class="dim">Check the details, then save it to your board.</p>
+<p><label class="lab" for="title">Job title</label><input id="title" name="title" required></p>
+<p><label class="lab" for="company">Company</label><input id="company" name="company" required></p>
+<p><label class="lab" for="location">Location</label><input id="location" name="location" placeholder="Toronto, ON"></p>
+<p><label class="lab" for="url">Link</label><input id="url" name="url" type="url" required></p>
+<p><label class="lab" for="description">Description</label><textarea id="description" name="description" rows="14"></textarea></p>
+<p class="row"><button class="primary">Save job</button><span id="msg" role="status"></span></p>
+</form></main><script type="module" src="/static/clip.js"></script></body></html>
