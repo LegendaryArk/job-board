@@ -10,6 +10,7 @@ HEADER = """\
 # it retires sources that stop working and adds new ones that pass its checks.
 # You can edit it too. Company watchlists live in companies.yaml.
 #   feeds:    community lists. kind is listings (JSON) or table (Markdown)
+#             mixed: the list also has other jobs, so keep only internships
 #   news:     RSS feeds read for funding announcements
 #   boards:   job boards found for watchlist companies, as kind:slug
 #   retired:  sources no longer read. Move one back to feeds to use it again

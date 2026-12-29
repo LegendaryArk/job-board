@@ -398,7 +398,7 @@ async def _run(force: bool, links: int = 0) -> None:
             for kind in boards.KINDS:
                 n, bad, found = c.execute("SELECT count(*), sum(fails>0), sum(found) FROM boards WHERE kind=?", (kind,)).fetchone()
                 refused = failed.get(kind, [])
-                _status(c, kind, not refused, found or 0, (f"{refused[0]}; {len(refused)} boards not checked" if refused else f"{n} company boards" + (f", {bad} unavailable" if bad else "")))
+                _status(c, kind, len(refused) <= n * 0.1, found or 0, (f"{refused[0]}; {len(refused)} boards not checked" if refused else f"{n} company boards" + (f", {bad} unavailable" if bad else "")))
 
         await _details(f)
         if links:

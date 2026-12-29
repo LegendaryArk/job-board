@@ -56,6 +56,8 @@ def main() -> int:
     n.add_argument("action", choices=["save", "load"])
     n.add_argument("path", type=Path, help="folder to save into, or file to load")
     n.add_argument("--min-share", type=float, default=0.0, help="refuse to save if open postings fell below this share of the last run")
+    k = sub.add_parser("sources", help="test every source and search for new ones")
+    k.add_argument("--write", action="store_true", help="save the changes to config/sources.yaml")
     sub.add_parser("browser", help="check watchlist sites that need a real Chrome window")
     sub.add_parser("doctor", help="check optional tools")
     a = p.parse_args()
@@ -63,6 +65,10 @@ def main() -> int:
     db.init()
     if a.cmd == "refresh":
         return _refresh(a.force, a.check_links)
+    if a.cmd == "sources":
+        from . import sourcecheck
+        print(sourcecheck.run(a.write))
+        return 0
     if a.cmd == "snapshot":
         from . import snapshot
         if a.action == "save":

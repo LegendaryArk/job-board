@@ -26,6 +26,19 @@ def test_tables():
     assert j[2].locations == ["San Francisco, CA"] and j[2].salary == "$67/hr" and datetime.fromtimestamp(j[2].posted_at, timezone.utc).day == 20
 
 
+def test_other_table_formats():
+    now = datetime(2026, 12, 29, tzinfo=timezone.utc)
+    a = feeds.parse_tables("""| Company | Role | Location | Posted | Visa | **Apply** |
+|--|--|--|--|--|--|
+| **OCLC** | Software Intern \U0001F6C2 | Dublin, OH | 1w | ok | [<img src="images/apply.png" alt="Apply">](https://o.co/1) |
+
+| Company | Role | Location | Age |
+|--|--|--|--|
+| Intel | [AI Intern (PhD) \u00b7 $38 \u2013 $94/hr](https://intel.co/2) | Phoenix, AZ | 0d |""", now)
+    assert [(x.title, x.url) for x in a] == [("Software Intern", "https://o.co/1"), ("AI Intern (PhD)", "https://intel.co/2")]
+    assert datetime.fromtimestamp(a[0].posted_at, timezone.utc).day == 22 and a[1].salary.startswith("$38") and a[1].posted_at
+
+
 def test_boards():
     g = boards.parse_greenhouse("s", {"jobs": [{"id": 1, "title": "Avionics Intern", "absolute_url": "https://x.co/1", "location": {"name": "Hawthorne, CA; Austin, TX"}, "company_name": "SpaceX", "first_published": "2026-12-16T20:46:08-05:00"}, {"id": 2, "title": "Accountant", "absolute_url": "https://x.co/2"}]})
     assert len(g) == 1 and g[0].locations == ["Hawthorne, CA", "Austin, TX"] and g[0].posted_at
