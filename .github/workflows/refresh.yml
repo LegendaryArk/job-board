@@ -17,9 +17,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      JOBBOARD_DATA: ${{ runner.temp }}/jobboard
       JOBBOARD_SNAPSHOT: "off"
     steps:
+      - run: echo "JOBBOARD_DATA=$RUNNER_TEMP/jobboard" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
