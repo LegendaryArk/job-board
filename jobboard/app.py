@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import ai, classify, config, db, pipeline
+from . import ai, builder, classify, config, db, pipeline
 from .http import Blocked, Fetcher
 from .letters import service as letters
 from .models import RawJob
@@ -53,6 +53,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(builder.router)
 
 
 @app.middleware("http")
