@@ -15,7 +15,7 @@ python3 -m venv .venv
 .venv/bin/jobboard
 ```
 
-On Windows, use `.venv\Scripts\` in place of `.venv/bin/`. Your browser opens at http://127.0.0.1:8770. Pick your fields, terms and locations, add a resume, and the first collection starts. It takes a few minutes. After that, the board refreshes every 6 hours while the app is open, or when you press **Refresh**.
+On Windows, use `.venv\Scripts\` in place of `.venv/bin/`. Your browser opens at http://127.0.0.1:8770. Pick your fields, terms and locations, and add a resume. Your board fills within seconds from the shared daily update, then checks the live sources itself. After that, it refreshes every 6 hours while the app is open, or when you press **Refresh**.
 
 ### Optional extras
 
@@ -30,16 +30,34 @@ On Windows, use `.venv\Scripts\` in place of `.venv/bin/`. Your browser opens at
 
 ## Where jobs come from
 
-- **Community lists:** Simplify, Vansh, SpeedyApply and a Canadian tech list.
+- **Community lists:** Simplify, Vansh, SpeedyApply, a Canadian tech list and others. `config/sources.yaml` has them all.
 - **Company job boards:** Greenhouse, Lever, Ashby, SmartRecruiters and Workable. The app learns new boards from every link it sees, so this list grows by itself.
 - **Amazon** and **Hacker News "Who is hiring"**.
-- **Startups:** Y Combinator companies that are hiring, and funding news from TechCrunch, Crunchbase News, BetaKit and The Robot Report. The app looks on their websites for a job board to follow.
+- **Startups:** Y Combinator companies that are hiring, and funding news from sites such as TechCrunch, Crunchbase News, BetaKit and The Robot Report. The app looks on their websites for a job board to follow.
 - **Browser sites:** Settings → Check browser sites opens a normal Chrome window and reads career pages that don't work any other way.
 - **Clipper:** a bookmark that saves whatever job page you are on. Use it for LinkedIn, Handshake, and companies that block automated access, such as Tesla and AMD. You can drag it to your bookmarks bar from Settings.
 
 The app doesn't disguise itself or solve CAPTCHAs. If a site refuses, it is marked as blocked and left alone. Settings → Sources shows what worked.
 
 To follow more companies, edit `config/companies.yaml`.
+
+## Automatic updates
+
+Two GitHub Actions workflows keep the data current. Both can also be started by hand from the Actions tab.
+
+**Refresh postings** runs daily. It checks every source, adds new postings, and marks old ones closed:
+- A posting closes after it is missing from its source twice in a row. The company's own board outranks community lists.
+- If only community lists have a posting, its link is opened every few days. It closes when the page is gone on two separate days.
+- If a company deletes its job board, that board stops counting.
+
+Results go to the [`data` branch](../../tree/data), with a summary of each source. Everyone's app syncs from there. The file has no descriptions and nothing personal. If open postings suddenly drop by more than 40%, nothing is published, because that usually means something broke.
+
+**Check sources** runs weekly and commits its changes to `config/sources.yaml`:
+- A source that fails two weekly checks in a row is retired. That means it is unreachable, empty, or has nothing newer than 45 days.
+- It searches GitHub for new internship lists and adds up to three a week. A list needs at least 100 stars, 40 open postings, recent activity, links that go to employers, and 25 postings nobody else had.
+- It looks for job boards behind watchlist companies that don't have one yet.
+
+To block a list, add its repository to `ignored`. If you fork this project, change `snapshot` in that file to your own repository.
 
 ## Match score
 
@@ -57,7 +75,7 @@ The app never submits an application for you.
 
 ## Keyboard
 
-`j` / `k` move, `s` save, `x` hide, `o` open the posting, `/` search.
+`j` / `k` move, `s` save, `x` hide, `o` open the posting, `/` search, `?` show this list.
 
 ## Development
 
