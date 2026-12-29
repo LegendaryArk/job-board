@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jobboard"
+version = "0.1.0"
+description = "A local internship board: aggregate, filter, track, and tailor applications"
+requires-python = ">=3.10"
+dependencies = [
+    "anthropic>=1.11",
+    "fastapi",
+    "uvicorn",
+    "httpx",
+    "python-multipart",
+    "python-docx",
+    "pydantic>=2",
+    "python-dotenv",
+    "pypdf",
+    "pyyaml",
+    "nh3",
+    "playwright",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+jobboard = "jobboard.cli:main"
+
+[tool.setuptools]
+packages = ["jobboard", "jobboard.sources", "jobboard.resume", "jobboard.letters"]
+
+[tool.setuptools.package-data]
+jobboard = ["static/*", "resume/*.tex"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
