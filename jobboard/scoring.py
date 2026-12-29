@@ -63,7 +63,8 @@ def score(job: dict, profile: dict, resume_skills: set[str]) -> dict:
     total = sum(WEIGHTS[k] for k in parts)
     value = round(100 * sum(WEIGHTS[k] * v for k, v in parts.items()) / total) if total else 0
     # Without a description the skills are unverified, so a perfect title cannot look like a perfect match.
-    if not job.get("description"):
+    verified = bool(job.get("description") or (job.get("given") or {}).get("hints"))
+    if not verified:
         value = round(value * 0.82)
     # Hard mismatches cap the score instead of being averaged away.
     if profile.get("level") and parts.get("level") == 0:
@@ -75,4 +76,4 @@ def score(job: dict, profile: dict, resume_skills: set[str]) -> dict:
     elif job.get("auth") == "no_sponsor" and us_only and "US" not in auth:
         value = min(value, 35); bad.append("Says it does not sponsor visas")
     return {"score": value, "good": good, "bad": bad, "matched": matched, "missing": missing,
-            "confidence": "full" if job.get("description") else "title"}
+            "confidence": "full" if verified else "title"}

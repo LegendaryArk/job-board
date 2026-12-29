@@ -21,6 +21,7 @@ def api_key() -> str:
     return env("ANTHROPIC_API_KEY") or env("CLAUDE_API_KEY")
 
 
+SNAPSHOT = env("JOBBOARD_SNAPSHOT")      # another snapshot URL, or "off"
 MODEL = env("JOBBOARD_MODEL", "claude-opus-5-6")
 PORT = int(env("PORT", "8770"))
 USER_AGENT = "job-board/0.1 (personal internship aggregator)"

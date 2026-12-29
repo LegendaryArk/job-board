@@ -62,6 +62,10 @@ def init() -> None:
     with connect() as c:
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
+        have = {r[1] for r in c.execute("PRAGMA table_info(jobs)")}
+        for name, kind in (("closed_at", "INTEGER"), ("link_checked", "INTEGER"), ("link_dead", "INTEGER NOT NULL DEFAULT 0")):
+            if name not in have:
+                c.execute(f"ALTER TABLE jobs ADD COLUMN {name} {kind}")
 
 
 @contextmanager

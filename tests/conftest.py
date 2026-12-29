@@ -1,5 +1,6 @@
 import os, tempfile
 os.environ["JOBBOARD_DATA"] = tempfile.mkdtemp(prefix="jobboard-test-")
+os.environ["JOBBOARD_SNAPSHOT"] = "off"
 import pytest
 
 

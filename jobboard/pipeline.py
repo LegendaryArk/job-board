@@ -58,12 +58,20 @@ def derive(job: dict) -> dict:
     text = plain(desc)
     terms = classify.terms(job["title"], given.get("terms", []), desc)
     locs = [parse_location(l) for l in job["locations"]]
-    return {
+    out = {
         "categories": classify.categories(job["title"], job["category_hint"], text), "terms": terms, "term_past": int(classify.term_past(terms)),
         "levels": classify.levels(job["title"], given.get("degrees", []), desc), "auth": classify.work_auth(given.get("sponsorship", ""), desc),
         "countries": "," + ",".join(sorted({l["country"] for l in locs if l["country"]})) + ",",
         "remote": int(given.get("remote", False) or any(l["remote"] for l in locs)), "skills": sorted(find_skills(job["title"] + "\n" + text)),
     }
+    if not desc and (hints := given.get("hints")):
+        out["skills"] = sorted({*out["skills"], *hints.get("skills", [])})
+        for k in ("levels", "auth", "terms"):
+            out[k] = out[k] or hints.get(k) or out[k]
+        if out["categories"] == ["other"]:
+            out["categories"] = hints.get("categories") or ["other"]
+        out["term_past"] = int(classify.term_past(out["terms"]))
+    return out
 
 
 _JSON = ("locations", "categories", "terms", "levels", "skills", "given", "match")
@@ -98,14 +106,16 @@ class Store:
 
     def __init__(self, c):
         self.c, self.profile, self.skills = c, db.profile(c), resume_skills(c)
-        self.new = 0
+        self.new = self.closed = self.reopened = 0
 
-    def _find(self, source: str, r: RawJob, canon: str, ckey: str) -> tuple[int | None, bool]:
+    def _find(self, source: str, r: RawJob, canon: str, ckey: str, fuzzy: bool = True) -> tuple[int | None, bool]:
         c = self.c
         if row := c.execute("SELECT job_id FROM job_sources WHERE source=? AND ref=?", (source, r.ref)).fetchone():
             return row[0], True
         if row := c.execute("SELECT job_id FROM job_sources WHERE canon=? LIMIT 1", (canon,)).fetchone():
             return row[0], False
+        if not fuzzy:
+            return None, False
         cities, terms = city_set(r.locations), set(classify.terms(r.title, r.terms))
         for row in c.execute("""SELECT id,locations,terms FROM jobs j WHERE company_key=? AND title_key=?
                 AND NOT EXISTS(SELECT 1 FROM job_sources s WHERE s.job_id=j.id AND s.source=?)""", (ckey, title_key(r.title), source)):
@@ -120,23 +130,26 @@ class Store:
         if job_id is None:
             if not r.active:
                 return None      # no reason to import postings that already closed
-            job = {"company": pretty_company(r.company.strip()), "company_key": ckey, "title": " ".join(plain(r.title).split()), "title_key": title_key(r.title), "url": r.url,
-                   "locations": [l for l in r.locations if l], "salary": r.salary, "deadline": r.deadline, "description": clean_html(r.description),
-                   "category_hint": r.category_hint, "posted_at": r.posted_at, "first_seen": db.now(),
-                   "given": {"terms": r.terms, "degrees": r.degrees, "sponsorship": r.sponsorship, "remote": r.remote}}
-            job |= derive(job)
-            job |= self._score(job)
-            vals = [json.dumps(v) if isinstance(v, (list, dict)) else v for v in job.values()]
-            job_id = c.execute(f"INSERT INTO jobs({','.join(job)}) VALUES({','.join('?' * len(job))})", vals).lastrowid
-            self.new += 1
+            job_id = self.insert(r)
         else:
-            self._merge(job_id, r, direct)
+            self.merge(job_id, r, direct)
         c.execute("""INSERT INTO job_sources(source,ref,job_id,canon,url,direct,active) VALUES(?,?,?,?,?,?,?)
           ON CONFLICT(source,ref) DO UPDATE SET url=excluded.url, canon=excluded.canon, active=excluded.active, misses=0""",
                   (source, r.ref, job_id, canon, r.url, int(direct), int(r.active)))
         return job_id
 
-    def _merge(self, job_id: int, r: RawJob, direct: bool) -> None:
+    def insert(self, r: RawJob, **extra) -> int:
+        job = {"company": pretty_company(r.company.strip()), "company_key": company_key(r.company), "title": " ".join(plain(r.title).split()), "title_key": title_key(r.title), "url": r.url,
+               "locations": [l for l in r.locations if l], "salary": r.salary, "deadline": r.deadline, "description": clean_html(r.description),
+               "category_hint": r.category_hint, "posted_at": r.posted_at, "first_seen": db.now(),
+               "given": {"terms": r.terms, "degrees": r.degrees, "sponsorship": r.sponsorship, "remote": r.remote} | ({"hints": r.hints} if r.hints else {})} | extra
+        job |= derive(job)
+        job |= self._score(job)
+        vals = [json.dumps(v) if isinstance(v, (list, dict)) else v for v in job.values()]
+        self.new += 1
+        return self.c.execute(f"INSERT INTO jobs({','.join(job)}) VALUES({','.join('?' * len(job))})", vals).lastrowid
+
+    def merge(self, job_id: int, r: RawJob, direct: bool) -> None:
         old = decode(self.c.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone())
         new = {}
         if r.description and (direct or not old["description"]):
@@ -156,6 +169,8 @@ class Store:
         for k in ("terms", "degrees", "sponsorship", "remote"):
             if getattr(r, k) and not given.get(k):
                 given[k] = getattr(r, k)
+        if r.hints and not old["description"]:
+            given["hints"] = r.hints
         if given != old["given"]:
             new["given"] = given
         if new:
@@ -181,16 +196,33 @@ class Store:
                 # Two misses in a row, so one odd response cannot close a posting.
                 self.c.execute("UPDATE job_sources SET misses=misses+1, active=(misses+1<2) WHERE source=? AND ref=?", (res.source, ref))
                 touched.add(job_id)
-        for job_id in touched:
-            # The company's own board outranks community lists when they disagree.
-            self.c.execute("""UPDATE jobs SET active=(SELECT CASE WHEN max(direct)=1 THEN max(active*direct) ELSE max(active) END FROM job_sources WHERE job_id=jobs.id) WHERE id=?""", (job_id,))
+        self.settle(touched)
         return len(res.jobs)
+
+    def settle(self, job_ids) -> None:
+        """Decide whether each posting is open, and note when that changes."""
+        c = self.c
+        for job_id in job_ids:
+            was, dead = c.execute("SELECT active,link_dead FROM jobs WHERE id=?", (job_id,)).fetchone()
+            direct, own, any_ = c.execute("SELECT max(direct),max(active*direct),max(active) FROM job_sources WHERE job_id=?", (job_id,)).fetchone()
+            # The company's own board outranks community lists, and so does a link that is gone.
+            now = (own if direct else any_ and dead < 2) or 0
+            if bool(now) != bool(was):
+                c.execute("UPDATE jobs SET active=?, closed_at=? WHERE id=?", (int(bool(now)), None if now else db.now(), job_id))
+                if now: self.reopened += 1
+                else: self.closed += 1
+
+    def drop_source(self, name: str) -> None:
+        """Stop trusting a source that no longer exists. Other sources then decide."""
+        ids = {r[0] for r in self.c.execute("SELECT job_id FROM job_sources WHERE source=? AND (active=1 OR direct=1)", (name,))}
+        self.c.execute("UPDATE job_sources SET active=0, direct=0 WHERE source=?", (name,))
+        self.settle(ids)
 
 
 def rescore_all() -> int:
     with db.connect() as c:
         s = Store(c)
-        rows = c.execute("SELECT id,categories,terms,locations,levels,skills,auth,substr(description,1,1) description FROM jobs WHERE active=1").fetchall()
+        rows = c.execute("SELECT id,categories,terms,locations,levels,skills,auth,given,substr(description,1,1) description FROM jobs WHERE active=1").fetchall()
         for n, row in enumerate(rows):
             _breathe(c, n)
             _update(c, row["id"], s._score(decode(row)))
@@ -252,10 +284,14 @@ def learn_boards(c, jobs: list[RawJob]) -> None:
 class Progress:
     def __init__(self):
         self.lock = threading.Lock()
-        self.state = {"running": False, "step": "", "done": 0, "total": 0, "started": 0, "finished": 0, "new": 0, "error": ""}
+        self.state = {"running": False, "step": "", "done": 0, "total": 0, "started": 0, "finished": 0, "new": 0, "closed": 0, "reopened": 0, "error": ""}
 
     def set(self, **kw):
         self.state.update(kw)
+
+    def add(self, s: Store) -> None:
+        for k in ("new", "closed", "reopened"):
+            self.state[k] += getattr(s, k)
 
 
 progress = Progress()
@@ -270,8 +306,7 @@ def explain(e: BaseException) -> str:
     return str(e) if isinstance(e, Blocked) else f"{type(e).__name__}: {e}"
 
 
-async def _run(force: bool) -> int:
-    new = 0
+async def _run(force: bool, links: int = 0) -> None:
     sync_watchlist()
     with db.connect() as c:
         stale = db.get_kv(c, "rules", 0) != RULES
@@ -281,6 +316,9 @@ async def _run(force: bool) -> int:
     with db.connect() as c:
         db.set_kv(c, "rules", RULES)
     async with Fetcher() as f:
+        progress.set(step="Shared update", done=0, total=0)
+        from . import snapshot
+        await snapshot.sync(f)
         progress.set(step="Community lists", done=0, total=0)
         singles = {x["name"]: feeds.fetch(f, x) for x in registry.load()["feeds"]} | {"amazon": boards.fetch_amazon(f), "hn": hn.fetch(f)}
         results = await asyncio.gather(*singles.values(), return_exceptions=True)
@@ -292,8 +330,15 @@ async def _run(force: bool) -> int:
                 s.apply(res)
                 learn_boards(c, res.jobs)
                 _status(c, name, True, sum(r.active for r in res.jobs))
-                new += s.new
-        progress.set(step="Startups and funding", new=new)
+                progress.add(s)
+        with db.connect() as c:
+            s = Store(c)
+            for x in registry.load()["retired"]:
+                if x.get("name"):
+                    s.drop_source(x["name"])
+                    c.execute("DELETE FROM source_status WHERE name=?", (x["name"],))
+            progress.add(s)
+        progress.set(step="Startups and funding")
         with db.connect() as c:
             c_profile = db.profile(c)
         for name, job in (("yc", startups.refresh_yc(f)), ("funding", startups.refresh_funding(f)), ("startup-sites", startups.discover_boards(f))):
@@ -341,29 +386,38 @@ async def _run(force: bool) -> int:
                             r.company = b["company"]
                     s = Store(c)
                     s.apply(res)
-                    new += s.new
+                    progress.add(s)
                     c.execute("UPDATE boards SET polled_at=?, fails=0, error='', etag=?" + ("" if res.not_modified else f", found={len(res.jobs)}") + " WHERE kind=? AND slug=?", (db.now(), etag, b["kind"], b["slug"]))
-            progress.set(done=i + 1, new=new)
+            progress.set(done=i + 1)
         await asyncio.gather(*tasks)
         with db.connect() as c:
+            s = Store(c)
+            for b in c.execute("SELECT kind,slug FROM boards WHERE fails>=4 AND error LIKE '%404%'").fetchall():
+                s.drop_source(f"{b['kind']}:{b['slug']}")       # the company left this job board
+            progress.add(s)
             for kind in boards.KINDS:
                 n, bad, found = c.execute("SELECT count(*), sum(fails>0), sum(found) FROM boards WHERE kind=?", (kind,)).fetchone()
                 refused = failed.get(kind, [])
                 _status(c, kind, not refused, found or 0, (f"{refused[0]}; {len(refused)} boards not checked" if refused else f"{n} company boards" + (f", {bad} unavailable" if bad else "")))
 
         await _details(f)
+        if links:
+            from . import linkcheck
+            await linkcheck.run(f, links)
     with db.connect() as c:
         for row in c.execute("SELECT id,terms FROM jobs WHERE active=1").fetchall():
             c.execute("UPDATE jobs SET term_past=? WHERE id=?", (int(classify.term_past(json.loads(row["terms"]))), row["id"]))
         db.set_kv(c, "last_refresh", db.now())
-    return new
+        p = progress.state
+        entry = {"at": db.now(), "open": c.execute("SELECT count(*) FROM jobs WHERE active=1").fetchone()[0], "new": p["new"], "closed": p["closed"], "reopened": p["reopened"]}
+        db.set_kv(c, "history", (db.get_kv(c, "history", []) + [entry])[-120:])
 
 
 async def _details(f: Fetcher, limit: int = 1500) -> None:
     """Greenhouse and SmartRecruiters lists omit descriptions, so fetch them for open internships."""
     from .details import fetch_detail
     with db.connect() as c:
-        rows = c.execute("""SELECT j.id, s.source, s.ref, s.url FROM jobs j JOIN job_sources s ON s.job_id=j.id WHERE j.active=1 AND j.description='' AND j.detail_tried IS NULL
+        rows = c.execute("""SELECT j.id, s.source, s.ref, s.url FROM jobs j JOIN job_sources s ON s.job_id=j.id WHERE j.active=1 AND j.description='' AND j.detail_tried IS NULL AND j.given NOT LIKE '%"hints"%'
           AND s.direct=1 AND (s.source LIKE 'greenhouse:%' OR s.source LIKE 'smartrecruiters:%') GROUP BY j.id ORDER BY j.score DESC LIMIT ?""", (limit,)).fetchall()
     progress.set(step="Job descriptions", done=0, total=len(rows))
     n = 0
@@ -384,13 +438,13 @@ async def _details(f: Fetcher, limit: int = 1500) -> None:
     await asyncio.gather(*(one(r) for r in rows))
 
 
-def refresh(force: bool = False) -> dict:
+def refresh(force: bool = False, links: int = 0) -> dict:
     """Run one refresh. Returns the final progress state; a second caller returns at once."""
     if not progress.lock.acquire(blocking=False):
         return progress.state
     try:
-        progress.set(running=True, step="Starting", done=0, total=0, new=0, error="", started=int(time.time()))
-        progress.set(new=asyncio.run(_run(force)))
+        progress.set(running=True, step="Starting", done=0, total=0, new=0, closed=0, reopened=0, error="", started=int(time.time()))
+        asyncio.run(_run(force, links))
     except Exception as e:
         log.exception("refresh failed")
         progress.set(error=explain(e))

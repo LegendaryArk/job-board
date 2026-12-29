@@ -6,13 +6,14 @@ import shutil
 import sys
 import threading
 import time
+from pathlib import Path
 
 from . import config, db
 
 
-def _refresh(force: bool) -> int:
+def _refresh(force: bool, links: int = 0) -> int:
     from . import pipeline
-    t = threading.Thread(target=pipeline.refresh, args=(force,), daemon=True)
+    t = threading.Thread(target=pipeline.refresh, args=(force, links), daemon=True)
     t.start()
     last = ""
     while t.is_alive():
@@ -22,7 +23,7 @@ def _refresh(force: bool) -> int:
             print(line, flush=True); last = s["step"]
         time.sleep(0.3)
     s = pipeline.progress.state
-    print(f"Finished in {s['finished'] - s['started']}s: {s['new']} new postings" + (f" (error: {s['error']})" if s["error"] else ""))
+    print(f"Finished in {s['finished'] - s['started']}s: {s['new']} new, {s['closed']} closed, {s['reopened']} reopened" + (f" (error: {s['error']})" if s["error"] else ""))
     with db.connect() as c:
         for r in c.execute("SELECT * FROM source_status ORDER BY name"):
             print(f"  {'ok ' if r['ok'] else 'FAIL'} {r['name']:<16} {r['count'] or 0:>6}  {r['message']}")
@@ -50,13 +51,26 @@ def main() -> int:
     s.add_argument("--no-open", action="store_true", help="don't open a browser window")
     r = sub.add_parser("refresh", help="collect postings now")
     r.add_argument("--force", action="store_true", help="poll every board, even recently checked ones")
+    r.add_argument("--check-links", type=int, default=0, metavar="N", help="also open up to N older postings to see if they are gone")
+    n = sub.add_parser("snapshot", help="save or load the shared data file")
+    n.add_argument("action", choices=["save", "load"])
+    n.add_argument("path", type=Path, help="folder to save into, or file to load")
+    n.add_argument("--min-share", type=float, default=0.0, help="refuse to save if open postings fell below this share of the last run")
     sub.add_parser("browser", help="check watchlist sites that need a real Chrome window")
     sub.add_parser("doctor", help="check optional tools")
     a = p.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     db.init()
     if a.cmd == "refresh":
-        return _refresh(a.force)
+        return _refresh(a.force, a.check_links)
+    if a.cmd == "snapshot":
+        from . import snapshot
+        if a.action == "save":
+            print(snapshot.write(a.path, a.min_share))
+        else:
+            s = snapshot.apply(snapshot.unpack(a.path.read_bytes()))
+            print(f"Loaded {s.new} new postings")
+        return 0
     if a.cmd == "doctor":
         return _doctor()
     if a.cmd == "browser":

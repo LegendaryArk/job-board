@@ -21,6 +21,7 @@ class RawJob:
     salary: str = ""
     remote: bool = False
     active: bool = True
+    hints: dict = field(default_factory=dict)  # facts read from a description we do not have here
 
 
 @dataclass
