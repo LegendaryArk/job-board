@@ -106,11 +106,14 @@ async def check_existing(f: Fetcher, data: dict, now: float, report: list[str]) 
         for x, why in zip(data[section], results):
             label = x.get("label") or x["url"]
             if not why:
-                x.pop("strikes", None)
+                x.pop("strikes", None); x.pop("struck", None)
             else:
-                x["strikes"] = x.get("strikes", 0) + 1
+                # Extra runs in the same week must not count as another failed week.
+                if not x.get("struck") or (date.fromtimestamp(now) - date.fromisoformat(x["struck"])).days >= 5:
+                    x["strikes"] = x.get("strikes", 0) + 1
+                    x["struck"] = date.fromtimestamp(now).isoformat()
                 if x["strikes"] >= STRIKES:
-                    data["retired"].append({k: v for k, v in x.items() if k != "strikes"} | {"reason": why[:160], "on": date.fromtimestamp(now).isoformat()})
+                    data["retired"].append({k: v for k, v in x.items() if k not in ("strikes", "struck")} | {"reason": why[:160], "on": date.fromtimestamp(now).isoformat()})
                     report.append(f"- **Retired {label}**: {why}")
                     continue
                 report.append(f"- Warning for {label}: {why}. It is retired if it fails again next week.")

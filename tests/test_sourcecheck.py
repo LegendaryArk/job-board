@@ -43,7 +43,9 @@ def test_two_strikes_retire_and_success_clears(monkeypatch):
     d = data(feeds=[feed("good") | {"strikes": 1}, feed("bad"), feed("other")])
     rep = []; asyncio.run(sc.check_existing(None, d, NOW, rep))
     assert [x.get("strikes") for x in d["feeds"]] == [None, 1, None] and "Warning for Bad" in rep[0]
-    rep = []; asyncio.run(sc.check_existing(None, d, NOW, rep))
+    rep = []; asyncio.run(sc.check_existing(None, d, NOW + 3600, rep))
+    assert len(d["feeds"]) == 3 and d["feeds"][1]["strikes"] == 1               # a second run the same day
+    rep = []; asyncio.run(sc.check_existing(None, d, NOW + 7 * 86400, rep))
     assert [x["name"] for x in d["feeds"]] == ["good", "other"] and d["retired"][0]["name"] == "bad" and "strikes" not in d["retired"][0] and "Retired" in rep[0]
 
 
