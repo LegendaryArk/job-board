@@ -318,14 +318,19 @@ def home():
         n = lambda f: c.execute("SELECT count(*) {} WHERE {}".format(_FROM, (w := _where(f, prev))[0]), w[1]).fetchone()[0]
         todo = where + " AND a.status IS NULL"
         since = max(prev or 0, db.now() - 7 * 86400)
-        fresh = _rows(c, todo + " AND j.first_seen>?", args + [since], _ORDER["match"], 8)
+
+        def varied(rows: list[dict]) -> list[dict]:
+            """At most two per company, so one employer can't fill the list."""
+            seen = Counter()
+            return [r for r in rows if (seen.update([r["company_key"]]) or seen[r["company_key"]] <= 2)][:8]
+        fresh = varied(_rows(c, todo + " AND j.first_seen>?", args + [since], _ORDER["match"], 80))
         apps = _applications(c)
         term_where, term_args = _where(Filters(category=base.category, country=base.country), prev)
         companies = c.execute(f"SELECT j.company_key key,min(j.company) name,count(*) n,max(j.score) best {_FROM} WHERE {where} GROUP BY 1 ORDER BY n DESC LIMIT 10", args).fetchall()
         return {
             "counts": {"open": n(Filters()), "yours": n(base), "strong": n(base.model_copy(update={"min_score": 80})), "new": n(base.model_copy(update={"new": True})) if prev else None,
                        "week": n(base.model_copy(update={"posted": 7}))},
-            "fresh": fresh, "is_fresh": bool(fresh), "top": [] if fresh else _rows(c, todo, args, _ORDER["match"], 8),
+            "fresh": fresh, "is_fresh": bool(fresh), "top": [] if fresh else varied(_rows(c, todo, args, _ORDER["match"], 80)),
             "deadlines": _rows(c, where + " AND (a.status IS NULL OR a.status='saved') AND j.deadline BETWEEN date('now') AND date('now','+21 days')", args, "j.deadline, j.score DESC", 8),
             "follow_up": [a for a in apps if a["follow_up"] and a["follow_up"] <= date.today().isoformat() and a["status"] not in ("offer", "rejected")],
             "closed": [a for a in apps if not a["active"] and a["status"] == "saved"], "tracked": Counter(a["status"] for a in apps),
@@ -443,11 +448,12 @@ def companies(q: str = "", view: str = "funded", hardware: bool = False, hiring:
         where.append("(" + " OR ".join(["co.tags LIKE ? OR co.about LIKE ?"] * 7) + ")")
         for w in ("robot", "hardware", "drone", "semiconductor", "aerospace", "manufactur", "sensor"):
             args += [f"%{w}%"] * 2
-    if hiring: where.append("EXISTS(SELECT 1 FROM jobs j WHERE j.company_key=co.key AND j.active=1 AND j.hidden=0 AND j.term_past=0)")
+    if hiring: where.append("n.open>0")
+    base = f"""WITH n AS (SELECT company_key key,count(*) open FROM jobs WHERE active=1 AND hidden=0 AND term_past=0 GROUP BY 1)
+      SELECT %s FROM companies co LEFT JOIN n ON n.key=co.key WHERE {' AND '.join(where)}"""
     with db.connect() as c:
-        total = c.execute(f"SELECT count(*) FROM companies co WHERE {' AND '.join(where)}", args).fetchone()[0]
-        rows = c.execute(f"""SELECT co.*,(SELECT count(*) FROM jobs j WHERE j.company_key=co.key AND j.active=1 AND j.hidden=0 AND j.term_past=0) open FROM companies co WHERE {' AND '.join(where)}
-          ORDER BY {'co.funded_at DESC' if view == 'funded' else 'open DESC, co.funded_at DESC, co.name'} LIMIT 60 OFFSET ?""", (*args, offset)).fetchall()
+        total = c.execute(base % "count(*)", args).fetchone()[0]
+        rows = c.execute(base % "co.*,coalesce(n.open,0) open" + f" ORDER BY {'co.funded_at DESC' if view == 'funded' else 'open DESC, co.funded_at DESC, co.name'} LIMIT 60 OFFSET ?", (*args, offset)).fetchall()
     return {"total": total, "companies": [dict(r) | {"tags": json.loads(r["tags"])} for r in rows]}
 
 
