@@ -41,6 +41,19 @@ The app doesn't disguise itself or solve CAPTCHAs. If a site refuses, it is mark
 
 To follow more companies, edit `config/companies.yaml`.
 
+## Resume builder
+
+The **Resume** tab keeps everything you could put on a resume in one library, and builds resumes from it.
+
+- **Import:** choose resumes you've added, or give a folder of `.tex` files. Each one becomes a saved resume. Entries they share are merged, and different wording is kept as versions. Your files are only read.
+- **Check what you want:** sections, entries, bullets and single skills can all be switched on or off and reordered. The PDF updates as you go.
+- **Versions:** any entry can have several versions with their own bullets and heading. Each resume picks which one it uses.
+- **Several resumes:** keep one per kind of job. Editing an entry updates every resume that uses it.
+- **Fit to one page:** tightens spacing, then text size. It never removes anything.
+- **Use for job matching and tailoring:** job scores then use that resume's skills, and tailoring can start from it and draw on your whole library.
+
+The preview needs LaTeX. Without it you can still download the `.tex` file.
+
 ## Automatic updates
 
 Two GitHub Actions workflows keep the data current. Both can also be started by hand from the Actions tab.
