@@ -30,7 +30,7 @@ On Windows, use `.venv\Scripts\` in place of `.venv/bin/`. Your browser opens at
 
 ## Where jobs come from
 
-- **Community lists:** Simplify, Vansh, SpeedyApply, a Canadian tech list and others. `config/sources.yaml` has them all.
+- **Community lists:** 20 internship lists on GitHub, including Simplify, Vansh, SpeedyApply, two Canada-wide lists, and lists for business, quant and cybersecurity. `config/sources.yaml` has them all.
 - **Company job boards:** Greenhouse, Lever, Ashby, SmartRecruiters and Workable. The app learns new boards from every link it sees, so this list grows by itself.
 - **Amazon** and **Hacker News "Who is hiring"**.
 - **Startups:** Y Combinator companies that are hiring, and funding news from sites such as TechCrunch, Crunchbase News, BetaKit and The Robot Report. The app looks on their websites for a job board to follow.
@@ -54,7 +54,7 @@ Results go to the [`data` branch](../../tree/data), with a summary of each sourc
 
 **Check sources** runs weekly and commits its changes to `config/sources.yaml`:
 - A source that fails two weekly checks in a row is retired. That means it is unreachable, empty, or has nothing newer than 45 days.
-- It searches GitHub for new internship lists and adds up to three a week. A list needs at least 100 stars, 40 open postings, recent activity, links that go to employers, and 25 postings nobody else had.
+- It searches GitHub for new internship lists and adds up to three a week. A list needs at least 100 stars, 40 open postings, recent activity, links that go to employers and mostly still work, and 25 postings nobody else had.
 - It looks for job boards behind watchlist companies that don't have one yet.
 
 To block a list, add its repository to `ignored`. If you fork this project, change `snapshot` in that file to your own repository.

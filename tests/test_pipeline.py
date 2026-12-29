@@ -62,7 +62,7 @@ def test_failed_source_does_not_stop_others(store, monkeypatch):
     from jobboard.sources import boards, feeds, hn
     async def bad(*a, **k): raise RuntimeError("down")
     async def feed(f, x):
-        if x["kind"] == "table": raise RuntimeError("down")
+        if x["kind"] != "listings": raise RuntimeError("down")
         return FetchResult(x["name"], [raw(x["name"], title=f"{x['name']} Intern")])
     async def none(*a, **k): return 0
     for m, n, f in ((feeds, "fetch", feed), (boards, "fetch_amazon", bad), (hn, "fetch", bad), (startups, "refresh_yc", bad), (startups, "refresh_funding", bad), (startups, "discover_boards", none), (boards, "fetch_board", bad)):
