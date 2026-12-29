@@ -1,0 +1,39 @@
+# Where postings come from. The weekly "Check sources" workflow edits this file:
+# it retires sources that stop working and adds new ones that pass its checks.
+# You can edit it too. Company watchlists live in companies.yaml.
+#   feeds:    community lists. kind is listings (JSON) or table (Markdown)
+#   news:     RSS feeds read for funding announcements
+#   boards:   job boards found for watchlist companies, as kind:slug
+#   retired:  sources no longer read. Move one back to feeds to use it again
+#   ignored:  repositories the weekly search should never add
+#   strikes:  failed weekly checks in a row; two retires the source
+snapshot: https://raw.githubusercontent.com/LegendaryArk/job-board/data/jobs.json.gz
+
+feeds:
+  - {name: simplify, label: Simplify, kind: listings, url: 'https://raw.githubusercontent.com/SimplifyJobs/Summer2027-Internships/dev/.github/scripts/listings.json'}
+  - {name: vanshb03, label: Vansh list, kind: listings, url: 'https://raw.githubusercontent.com/vanshb03/Summer2027-Internships/dev/.github/scripts/listings.json'}
+  - {name: canadian-tech, label: Canadian list, kind: table, url: 'https://raw.githubusercontent.com/negarprh/Canadian-Tech-Internships-2027/main/README.md'}
+  - {name: speedyapply-swe, label: SpeedyApply SWE, kind: table, url: 'https://raw.githubusercontent.com/speedyapply/2027-SWE-College-Jobs/main/README.md'}
+  - {name: speedyapply-ai, label: SpeedyApply AI, kind: table, url: 'https://raw.githubusercontent.com/speedyapply/2027-AI-College-Jobs/main/README.md'}
+
+news:
+  - {url: 'https://techcrunch.com/category/venture/feed/'}
+  - {url: 'https://techcrunch.com/category/startups/feed/'}
+  - {url: 'https://techcrunch.com/category/startups/feed/?paged=2'}
+  - {url: 'https://news.crunchbase.com/feed/'}
+  - {url: 'https://news.crunchbase.com/feed/?paged=2'}
+  - {url: 'https://news.crunchbase.com/feed/?paged=3'}
+  - {url: 'https://betakit.com/tag/funding/feed/'}
+  - {url: 'https://betakit.com/feed/'}
+  - {url: 'https://www.therobotreport.com/feed/'}
+  - {url: 'https://www.eu-startups.com/feed/'}
+  - {url: 'https://tech.eu/feed/'}
+  - {url: 'https://www.geekwire.com/startups/feed/'}
+  - {url: 'https://www.alleywatch.com/feed/'}
+  - {url: 'https://techstartups.com/feed/'}
+
+boards: []
+
+retired: []
+
+ignored: []

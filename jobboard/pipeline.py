@@ -16,7 +16,7 @@ from .http import Blocked, Fetcher
 from .models import FetchResult, RawJob
 from .normalize import canonical_url, city_set, company_key, parse_location, title_key
 from .skills import find_skills
-from .sources import boards, feeds, hn
+from .sources import boards, feeds, hn, registry
 
 log = logging.getLogger("jobboard")
 RULES = 3            # raise when classification rules change
@@ -227,13 +227,14 @@ def load_watchlist() -> dict:
 
 def sync_watchlist() -> None:
     data = load_watchlist()
+    found = {company_key(b["company"]): b["board"] for b in registry.load()["boards"]}
     with db.connect() as c:
         c.execute("UPDATE companies SET watch=0")
         for w in data.get("companies") or []:
             c.execute("""INSERT INTO companies(key,name,size,careers_url,watch) VALUES(?,?,?,?,1)
               ON CONFLICT(key) DO UPDATE SET name=excluded.name, size=CASE WHEN excluded.size<>'' THEN excluded.size ELSE size END, careers_url=excluded.careers_url, watch=1""",
                       (company_key(w["name"]), w["name"], w.get("size", ""), w.get("search", "")))
-            if b := w.get("board"):
+            if b := w.get("board") or found.get(company_key(w["name"])):
                 kind, slug = b.split(":", 1)
                 if kind not in boards.KINDS:
                     raise ValueError(f"{w['name']}: unknown board kind '{kind}' in companies.yaml")
@@ -281,7 +282,7 @@ async def _run(force: bool) -> int:
         db.set_kv(c, "rules", RULES)
     async with Fetcher() as f:
         progress.set(step="Community lists", done=0, total=0)
-        singles = {n: feeds.fetch_json(f, n) for n in feeds.JSON_FEEDS} | {n: feeds.fetch_table(f, n) for n in feeds.TABLE_FEEDS} | {"amazon": boards.fetch_amazon(f), "hn": hn.fetch(f)}
+        singles = {x["name"]: feeds.fetch(f, x) for x in registry.load()["feeds"]} | {"amazon": boards.fetch_amazon(f), "hn": hn.fetch(f)}
         results = await asyncio.gather(*singles.values(), return_exceptions=True)
         for name, res in zip(singles, results):
             with db.connect() as c:

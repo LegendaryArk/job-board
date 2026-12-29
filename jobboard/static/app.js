@@ -48,12 +48,12 @@ const SIZES = {startup: 'Startup', mid: 'Mid-size', large: 'Large', unknown: 'Un
 const LEVELS = {undergrad: "Bachelor's", masters: "Master's", phd: 'PhD', mba: 'MBA'};
 const STATUS = {saved: 'Saved', applied: 'Applied', assessment: 'Assessment', interview: 'Interview', offer: 'Offer', rejected: 'Rejected'};
 const COUNTRY = {US: 'United States', CA: 'Canada', GB: 'United Kingdom', DE: 'Germany', FR: 'France', NL: 'Netherlands', IE: 'Ireland', CH: 'Switzerland', SG: 'Singapore', IN: 'India', JP: 'Japan', AU: 'Australia'};
-const SOURCES = {simplify: 'Simplify', vanshb03: 'Vansh list', 'canadian-tech': 'Canadian list', 'speedyapply-swe': 'SpeedyApply SWE', 'speedyapply-ai': 'SpeedyApply AI', amazon: 'Amazon', hn: 'Hacker News', greenhouse: 'Greenhouse boards', lever: 'Lever boards', ashby: 'Ashby boards', smartrecruiters: 'SmartRecruiters boards', workable: 'Workable boards', browser: 'Browser', clip: 'Clipped', yc: 'Y Combinator', funding: 'Funding news', 'startup-sites': 'Startup websites'};
+const SOURCES = {amazon: 'Amazon', hn: 'Hacker News', greenhouse: 'Greenhouse boards', lever: 'Lever boards', ashby: 'Ashby boards', smartrecruiters: 'SmartRecruiters boards', workable: 'Workable boards', browser: 'Browser', clip: 'Clipped', yc: 'Y Combinator', funding: 'Funding news', 'startup-sites': 'Startup websites'};
 const AUTH = {us_person: 'US persons only', no_sponsor: 'No visa sponsorship', sponsors: 'Sponsors visas'};
 const srcName = s => { const [k, slug] = s.split(':'); return k === 'browser' ? 'Career site' : slug ? `Company board (${k})` : SOURCES[k] || k; };
 
 let S = null;   // server state
-const loadState = async () => S = await api('state');
+const loadState = async () => { S = await api('state'); Object.assign(SOURCES, S.source_labels); return S; };
 
 // ----------------------------------------------------------------- router
 const TABS = {jobs: 'Jobs', startups: 'Startups', applications: 'Applications', settings: 'Settings'};

@@ -9,6 +9,7 @@ from dotenv import dotenv_values
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("JOBBOARD_DATA", ROOT / "data"))
 WATCHLIST = ROOT / "config" / "companies.yaml"
+SOURCES = ROOT / "config" / "sources.yaml"
 _env = dotenv_values(ROOT / ".env")
 
 

@@ -8,17 +8,6 @@ from datetime import datetime, timedelta, timezone
 from ..http import Fetcher
 from ..models import FetchResult, RawJob
 
-RAW = "https://raw.githubusercontent.com"
-JSON_FEEDS = {
-    "simplify": f"{RAW}/SimplifyJobs/Summer2027-Internships/dev/.github/scripts/listings.json",
-    "vanshb03": f"{RAW}/vanshb03/Summer2027-Internships/dev/.github/scripts/listings.json",
-}
-TABLE_FEEDS = {
-    "canadian-tech": f"{RAW}/negarprh/Canadian-Tech-Internships-2027/main/README.md",
-    "speedyapply-swe": f"{RAW}/speedyapply/2027-SWE-College-Jobs/main/README.md",
-    "speedyapply-ai": f"{RAW}/speedyapply/2027-AI-College-Jobs/main/README.md",
-}
-
 
 def parse_listings(name: str, data: list[dict]) -> list[RawJob]:
     jobs = []
@@ -86,16 +75,16 @@ def parse_tables(text: str, now: datetime | None = None) -> list[RawJob]:
     return jobs
 
 
-async def fetch_json(f: Fetcher, name: str) -> FetchResult:
-    r = await f.get(JSON_FEEDS[name])
-    r.raise_for_status()
-    return FetchResult(name, parse_listings(name, r.json()))
-
-
-async def fetch_table(f: Fetcher, name: str) -> FetchResult:
-    r = await f.get(TABLE_FEEDS[name])
-    r.raise_for_status()
+def parse(kind: str, r) -> list[RawJob]:
+    if kind == "listings":
+        return parse_listings("", r.json())
     jobs = parse_tables(r.text)
     if not jobs:
         raise ValueError("no table rows found; the list's format may have changed")
-    return FetchResult(name, jobs)
+    return jobs
+
+
+async def fetch(f: Fetcher, feed: dict) -> FetchResult:
+    r = await f.get(feed["url"])
+    r.raise_for_status()
+    return FetchResult(feed["name"], parse(feed["kind"], r))

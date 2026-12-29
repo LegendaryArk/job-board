@@ -13,14 +13,10 @@ from urllib.parse import urljoin
 from . import db
 from .http import Fetcher, is_public_url
 from .normalize import _COUNTRY, US_STATES, company_key
+from .sources import registry
 from .sources.boards import board_from_url
 
 _PLACES = set(_COUNTRY) | {v.lower() for v in US_STATES.values()} | {"europe", "africa", "asia", "ontario", "quebec"}
-FUNDING_FEEDS = [
-    "https://techcrunch.com/category/venture/feed/", "https://techcrunch.com/category/startups/feed/", "https://techcrunch.com/category/startups/feed/?paged=2",
-    "https://news.crunchbase.com/feed/", "https://news.crunchbase.com/feed/?paged=2", "https://news.crunchbase.com/feed/?paged=3",
-    "https://betakit.com/tag/funding/feed/", "https://betakit.com/feed/", "https://www.therobotreport.com/feed/",
-]
 _AMT = r"(?:US|USD|C|CAD|CA)?\s?[$€£]\s?(\d[\d,.]*)[\s-]*(billion|million|bn|[bmk])\b"
 _VERB = r"(?:raises?|raised|lands?|secures?|closes?|nabs?|bags?|scores?|snags?|corrals?|hauls? in|picks? up|gets|grabs?|pulls? in|announces?|completes?|scoops? up)"
 _HEAD = re.compile(rf"^(?P<who>.+?)\s+{_VERB}\s+(?:an?\s+|another\s+|over\s+|more than\s+|nearly\s+|massive\s+|new\s+)*{_AMT}(?P<rest>.*)$", re.I)
@@ -138,14 +134,15 @@ async def refresh_funding(f: Fetcher) -> tuple[int, list[dict], list[str]]:
         r = await f.get(url)
         r.raise_for_status()
         return parse_feed(r.text)
-    results = await asyncio.gather(*(one(u) for u in FUNDING_FEEDS), return_exceptions=True)
+    feeds = [n["url"] for n in registry.load()["news"]]
+    results = await asyncio.gather(*(one(u) for u in feeds), return_exceptions=True)
     events, unclear, errors = [], [], []
-    for url, r in zip(FUNDING_FEEDS, results):
+    for url, r in zip(feeds, results):
         if isinstance(r, Exception):
             errors.append(f"{url.split('/')[2]}: {r}")
         else:
             events += r[0]; unclear += r[1]
-    if len(errors) == len(FUNDING_FEEDS):
+    if feeds and len(errors) == len(feeds):
         raise RuntimeError("; ".join(errors))
     with db.connect() as c:
         save_events(c, events)

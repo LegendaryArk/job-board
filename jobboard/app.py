@@ -25,6 +25,7 @@ from .models import RawJob
 from .normalize import canonical_url
 from .resume import bank as bankmod, compile as texc, importer, latex, tailor
 from .skills import find_skills
+from .sources import registry
 
 STATIC = Path(__file__).parent / "static"
 REFRESH_EVERY = 6 * 3600
@@ -92,7 +93,7 @@ def state():
             "profile": db.profile(c), "progress": pipeline.progress.state, "last_refresh": db.get_kv(c, "last_refresh"), "previous_visit": db.get_kv(c, "visits", {}).get("previous"),
             "sources": [dict(r) for r in c.execute("SELECT * FROM source_status ORDER BY name")], "searches": db.get_kv(c, "searches", []),
             "resumes": [dict(r) | {"skills": json.loads(r["skills"])} for r in c.execute("SELECT id,name,kind,source,skills,updated_at FROM resumes ORDER BY name")],
-            "categories": classify.CATEGORIES, "terms": sorted({t for r in term_rows for t in json.loads(r[0]) if not classify.term_past([t])} or classify.upcoming_terms(), key=lambda t: (t.split()[1], ["Winter", "Spring", "Summer", "Fall"].index(t.split()[0]))),
+            "source_labels": registry.labels(), "categories": classify.CATEGORIES, "terms": sorted({t for r in term_rows for t in json.loads(r[0]) if not classify.term_past([t])} or classify.upcoming_terms(), key=lambda t: (t.split()[1], ["Winter", "Spring", "Summer", "Fall"].index(t.split()[0]))),
             "open": c.execute("SELECT count(*) FROM jobs WHERE active=1").fetchone()[0], "browser_sites": sites,
             "watchlist": [{"name": w["name"], "search": w.get("search", ""), "browser": bool(w.get("browser")), "open": c.execute("SELECT count(*) FROM jobs WHERE active=1 AND company_key=?", (pipeline.company_key(w["name"]),)).fetchone()[0]} for w in wl.get("companies") or []],
             "manual_sites": wl.get("manual_sites") or [], "hidden_companies": [dict(r) for r in c.execute("SELECT key,name FROM companies WHERE hidden=1 ORDER BY name")],
