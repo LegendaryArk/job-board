@@ -115,6 +115,7 @@ def _preamble(st: Style) -> str:
     item, _, head = _SPACING[st.spacing]
     font = "\\usepackage[default]{sourcesanspro}\n" if st.font == "sans" else ""
     semibold = r"{\fontseries{sb}\selectfont #1}" if st.font == "sans" else r"\textbf{#1}"
+    heading = r"\fontseries{sb}\selectfont" if st.font == "sans" else r"\bfseries"
     return rf"""\documentclass[{st.size}pt]{{article}}
 \usepackage[letterpaper,margin=0.5in]{{geometry}}
 {font}\usepackage[T1]{{fontenc}}
@@ -128,7 +129,7 @@ def _preamble(st: Style) -> str:
 \input{{glyphtounicode}}
 \pdfgentounicode=1
 \newcommand{{\textsb}}[1]{{{semibold}}}
-\titleformat{{\section}}{{{r'\fontseries{sb}\selectfont' if st.font == 'sans' else r'\bfseries'}\large}}{{}}{{0pt}}{{}}[\vspace{{1pt}}\titlerule\vspace{{-2pt}}]
+\titleformat{{\section}}{{{heading}\large}}{{}}{{0pt}}{{}}[\vspace{{1pt}}\titlerule\vspace{{-2pt}}]
 \titlespacing*{{\section}}{{0pt}}{{{head}pt}}{{{head}pt}}
 \renewcommand\labelitemi{{$\vcenter{{\hbox{{\tiny$\bullet$}}}}$}}
 \setlist[itemize]{{itemsep={item}pt, leftmargin=12pt, topsep=-1pt}}
@@ -150,7 +151,9 @@ def web_link(url: str) -> str:
 
 def _link(label: str, url: str, underline: bool = True) -> str:
     text, url = latex.from_text(label), web_link(url)
-    return rf"\href{{{url}}}{{{rf'\underline{{{text}}}' if underline else text}}}" if url else text
+    if not url:
+        return text
+    return rf"\href{{{url}}}{{\underline{{{text}}}}}" if underline else rf"\href{{{url}}}{{{text}}}"
 
 
 def _heading(i: dict, v: dict) -> str:

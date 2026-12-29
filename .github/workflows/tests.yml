@@ -21,4 +21,4 @@ jobs:
           cache-dependency-path: pyproject.toml
       - run: pip install -e '.[dev]'
       - run: python -m pytest -q
-      - run: node --check jobboard/static/app.js && node --check jobboard/static/clip.js
+      - run: node --check jobboard/static/app.js && node --check jobboard/static/builder.js && node --check jobboard/static/clip.js
