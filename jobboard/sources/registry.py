@@ -9,7 +9,8 @@ HEADER = """\
 # Where postings come from. The weekly "Check sources" workflow edits this file:
 # it retires sources that stop working and adds new ones that pass its checks.
 # You can edit it too. Company watchlists live in companies.yaml.
-#   feeds:    community lists. kind is listings (JSON) or table (Markdown)
+#   feeds:    community lists. kind is listings (JSON), table (Markdown),
+#             or companies (Markdown with one table per company)
 #             mixed: the list also has other jobs, so keep only internships
 #   news:     RSS feeds read for funding announcements
 #   boards:   job boards found for watchlist companies, as kind:slug

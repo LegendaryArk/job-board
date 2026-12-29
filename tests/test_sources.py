@@ -87,3 +87,27 @@ def test_browser_links():
 def test_jobposting_and_urls():
     assert find_jobposting('<script type="application/ld+json">{"@graph":[{"@type":"JobPosting","description":"d"}]}</script>')["description"] == "d"
     assert is_public_url("https://example.com") and not any(map(is_public_url, ("http://localhost/x", "http://127.0.0.1", "http://192.168.1.1", "file:///etc/passwd", "http://169.254.169.254/")))
+
+
+def test_closed_rows_and_loose_dates():
+    now = datetime(2026, 12, 29, tzinfo=timezone.utc)
+    a = feeds.parse_tables("""## Open
+| Company | Role | Where and pay | Posted | Deadline | Status | &nbsp;Apply&nbsp; |
+| --- | --- | --- | --- | --- | --- | --- |
+| 🔥 **Acme&nbsp;Robotics** | NEW Firmware Intern ✨<br><sub>Embedded</sub> | Austin,&nbsp;TX<br><sub>$23/hr</sub> | Dec&nbsp;28 | 2027-01-15 | 🟢 Open | [Apply](https://a.test/1) |
+| ↳ | Test Intern | Remote | 3 days ago | Rolling | 🔴 Closed | [Apply](https://a.test/2) |
+<summary>Show 29 recently closed internships</summary>
+| Company | Role | Location | Posted | Apply |
+| --- | --- | --- | --- | --- |
+| Beta | Old Intern | Reno | Jan 5 | [Apply](https://a.test/3) |
+""", now)
+    assert [j.active for j in a] == [True, False, False]
+    j = a[0]
+    assert (j.company, j.title, j.locations, j.salary, j.deadline) == ("Acme Robotics", "Firmware Intern", ["Austin, TX"], "$23/hr", "2027-01-15")
+    assert [datetime.fromtimestamp(x.posted_at, timezone.utc).date().isoformat() for x in a] == ["2026-12-28", "2026-12-26", "2026-01-05"]
+
+
+def test_one_table_per_company():
+    md = "## Apple\n\n| Role | Location | Posted |\n|---|---|---|\n| [Firmware Intern](https://a.test/1) | Cupertino | 2026-12-01 |\n"
+    assert [(j.company, j.title) for j in feeds.parse_tables(md, by_company=True)] == [("Apple", "Firmware Intern")]
+    assert feeds.parse_tables(md) == []
