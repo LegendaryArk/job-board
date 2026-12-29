@@ -1,3 +1,5 @@
+import {showBuilder} from './builder.js';
+
 // ---------------------------------------------------------------- helpers
 const $ = s => document.querySelector(s);
 function h(tag, props = {}, ...kids) {
@@ -30,6 +32,8 @@ let toastTimer;
 function toast(text, action) {
   const t = $('#toast');
   put(t, text, ...(action ? [h('button', {onclick: () => { action[1](); t.className = ''; }}, action[0])] : []));
+  if (t.matches(':popover-open')) t.hidePopover();
+  t.showPopover();        // puts it above any open dialog
   t.className = 'on'; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = '', action ? 7000 : 4000);
 }
 const attempt = fn => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message); } };
@@ -57,7 +61,7 @@ let S = null;   // server state
 const loadState = async () => { S = await api('state'); Object.assign(SOURCES, S.source_labels); return S; };
 
 // ----------------------------------------------------------------- router
-const TABS = {home: 'Home', jobs: 'Jobs', startups: 'Startups', applications: 'Applications', settings: 'Settings'};
+const TABS = {home: 'Home', jobs: 'Jobs', startups: 'Startups', applications: 'Applications', resume: 'Resume', settings: 'Settings'};
 let shown = '';
 function route() {
   let [tab, qs = ''] = location.hash.slice(1).split('?');
@@ -66,7 +70,7 @@ function route() {
   put($('#tabs'), ...Object.entries(TABS).map(([k, v]) => h('a', {href: '#' + k + (k === 'jobs' && F ? '?' + encode(F) : ''), 'aria-current': k === tab ? 'page' : null}, v)));
   const p = new URLSearchParams(qs);
   if (tab === 'jobs') { if (shown !== 'jobs' || encode(decodeQ(p)) !== encode(F || {}) || p.get('id')) showJobs(decodeQ(p), +p.get('id') || null); }
-  else ({home: showHome, startups: showStartups, applications: showApplications, settings: showSettings})[tab]();
+  else ({home: showHome, startups: showStartups, applications: showApplications, resume: showBuilder, settings: showSettings})[tab]();
   if (shown !== tab) $('#main').scrollTop = 0;
   shown = tab;
 }
@@ -474,7 +478,7 @@ function showSettings() {
   const file = (accept, fn) => h('input', {type: 'file', accept, style: 'width:auto', onchange: attempt(async e => { const d = new FormData(); d.append('file', e.target.files[0]); await fn(d); })});
   const addPath = async () => { const r = await api('resumes/path', 'POST', {path: path.value}); toast(`Added ${r.length} resume${r.length > 1 ? 's' : ''}.`); const mine = structuredClone(p); await loadState(); S.profile = {...mine, setup_done: S.profile.setup_done}; showSettings(); };
   const resumes = h('section.sec', {}, h('h2', {}, 'Resumes'), h('p.dim', {}, 'Add every version you have. LaTeX files can be tailored directly. PDF and Word files work for matching, and Claude can convert them for tailoring. Your original files are never changed.'),
-    S.resumes.length ? h('table', {}, h('tbody', {}, S.resumes.map(r => h('tr', {}, h('td', {}, h('strong', {}, r.name), h('div.dim.sm', {}, r.source || 'Uploaded')), h('td', {}, `${r.skills.length} skills recognized`), h('td', {}, r.kind === 'tex' ? 'Ready to tailor' : h('button.small', {disabled: !S.tools.ai, onclick: busy('Converting', async () => { await api(`resumes/${r.id}/convert`, 'POST'); await reload(); })}, 'Convert for tailoring')), h('td', {}, h('button.plain.small', {onclick: attempt(async () => { await api('resumes/' + r.id, 'DELETE'); await reload(); })}, 'Remove')))))) : '',
+    S.resumes.length ? h('table', {}, h('tbody', {}, S.resumes.map(r => h('tr', {}, h('td', {}, h('strong', {}, r.name), h('div.dim.sm', {}, r.source.startsWith('builder:') ? 'From the resume builder' : r.source || 'Uploaded')), h('td', {}, `${r.skills.length} skills recognized`), h('td', {}, r.kind === 'tex' ? 'Ready to tailor' : h('button.small', {disabled: !S.tools.ai, onclick: busy('Converting', async () => { await api(`resumes/${r.id}/convert`, 'POST'); await reload(); })}, 'Convert for tailoring')), h('td', {}, h('button.plain.small', {onclick: attempt(async () => { await api('resumes/' + r.id, 'DELETE'); await reload(); })}, 'Remove')))))) : '',
     h('div.row', {style: 'margin-top:10px'}, h('div.grow', {}, path), h('button', {onclick: busy('Adding', addPath)}, 'Add from folder or file'), h('span.dim', {}, 'or'), file('.tex,.pdf,.docx,.txt,.md', async d => { const r = await api('resumes', 'POST', d); toast(r.message); await reload(); })));
   const profile = h('section.sec', {}, h('h2', {}, first ? 'What are you looking for?' : 'What you are looking for'), h('div.form', {},
     line('Name', h('div.row', {}, h('div.grow', {}, text('first_name', 'First name')), h('div.grow', {}, text('last_name', 'Last name')))),
@@ -498,6 +502,8 @@ function showSettings() {
   ]));
   if (!first) put($('#secnav'), [...document.querySelectorAll('.sec > h2')].map(x => h('button.plain', {onclick: () => x.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'})}, x.textContent)));
 }
+
+export {$, h, put, api, toast, attempt, busy, popup, rich, S, loadState};
 
 // ------------------------------------------------------------------- start
 (async () => {
