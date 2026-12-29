@@ -9,11 +9,14 @@ import logging
 import re
 import shutil
 import threading
+from collections import Counter
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import urlparse
 
-from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -96,6 +99,7 @@ def state():
             "source_labels": registry.labels(), "categories": classify.CATEGORIES, "terms": sorted({t for r in term_rows for t in json.loads(r[0]) if not classify.term_past([t])} or classify.upcoming_terms(), key=lambda t: (t.split()[1], ["Winter", "Spring", "Summer", "Fall"].index(t.split()[0]))),
             "open": c.execute("SELECT count(*) FROM jobs WHERE active=1").fetchone()[0], "browser_sites": sites,
             "watchlist": [{"name": w["name"], "search": w.get("search", ""), "browser": bool(w.get("browser")), "open": c.execute("SELECT count(*) FROM jobs WHERE active=1 AND company_key=?", (pipeline.company_key(w["name"]),)).fetchone()[0]} for w in wl.get("companies") or []],
+            "retired": [x for x in registry.load()["retired"] if x.get("name")], "history": db.get_kv(c, "history", [])[-10:], "shared": (db.get_kv(c, "snapshot", {}) or {}).get("built_at"),
             "manual_sites": wl.get("manual_sites") or [], "hidden_companies": [dict(r) for r in c.execute("SELECT key,name FROM companies WHERE hidden=1 ORDER BY name")],
             "tools": {"ai": bool(config.api_key()), "latex": texc.available(), "office": bool(shutil.which("soffice") or shutil.which("libreoffice"))},
             "model": config.MODEL, "spent": c.execute("SELECT coalesce(sum(cost),0) FROM ai_usage").fetchone()[0], "custom_template": letters.current_template()[1],
@@ -186,57 +190,149 @@ def _any(col: str, values: list[str], args: list) -> str:
     return "(" + " OR ".join([f"{col} LIKE ?"] * len(values)) + ")"
 
 
-@app.get("/api/jobs")
-def list_jobs(q: str = "", category: str = "", term: str = "", country: str = "", place: str = "", remote: bool = False, size: str = "", funded: bool = False,
-              posted: int = 0, level: str = "", auth: str = "", source: str = "", status: str = "", company: str = "", new: bool = False, min_score: int = 0,
-              closed: bool = False, hidden: bool = False, past: bool = False, sort: str = "match", offset: int = 0, limit: int = 60):
+class Filters(BaseModel):
+    q: str = ""
+    category: str = ""
+    term: str = ""
+    country: str = ""
+    place: str = ""
+    remote: bool = False
+    size: str = ""
+    funded: bool = False
+    posted: int = 0
+    level: str = ""
+    auth: str = ""
+    source: str = ""
+    status: str = ""
+    company: str = ""
+    new: bool = False
+    min_score: int = 0
+    pay: bool = False
+    due: bool = False
+    closed: bool = False
+    hidden: bool = False
+    past: bool = False
+
+
+_FROM = "FROM jobs j LEFT JOIN companies co ON co.key=j.company_key LEFT JOIN applications a ON a.job_id=j.id"
+
+
+def _where(f: Filters, prev: int | None) -> tuple[str, list]:
     where, args = [], []
-    where.append("j.hidden=1" if hidden else "j.hidden=0 AND coalesce(co.hidden,0)=0")
-    if not closed and not status:
+    where.append("j.hidden=1" if f.hidden else "j.hidden=0 AND coalesce(co.hidden,0)=0")
+    if not f.closed and not f.status:
         where.append("j.active=1")
-    if not past and not status:
+    if not f.past and not f.status:
         where.append("j.term_past=0")
-    if words := re.findall(r"[\w+#.]+", q):
+    if words := re.findall(r"[\w+#.]+", f.q):
         where.append("j.id IN (SELECT rowid FROM jobs_fts WHERE jobs_fts MATCH ?)")
         args.append(" ".join(f'"{w}"' + ("*" if len(w) > 2 else "") for w in words))
-    if v := _split(category): where.append(_any("j.categories", v, args))
-    if v := _split(term):
+    if v := _split(f.category): where.append(_any("j.categories", v, args))
+    if v := _split(f.term):
         parts = [_any("j.terms", [t for t in v if t != "none"], args)] if any(t != "none" for t in v) else []
         where.append("(" + " OR ".join(parts + (["j.terms='[]'"] if "none" in v else [])) + ")")
-    if v := _split(country):
+    if v := _split(f.country):
         parts = []
         for x in v:
             if x == "none": parts.append("j.countries=',,'")
             else: parts.append("j.countries LIKE ?"); args.append(f"%,{x},%")
         where.append("(" + " OR ".join(parts) + ")")
-    if place: where.append("j.locations LIKE ?"); args.append(f"%{place}%")
-    if remote: where.append("j.remote=1")
-    if v := _split(size):
-        parts = [f"coalesce(co.size,'') IN ({','.join('?' * len(v))})"]
+    if f.place: where.append("j.locations LIKE ?"); args.append(f"%{f.place}%")
+    if f.remote: where.append("j.remote=1")
+    if v := _split(f.size):
+        where.append(f"coalesce(co.size,'') IN ({','.join('?' * len(v))})")
         args += ["" if x == "unknown" else x for x in v]
-        where.append(parts[0])
-    if funded: where.append("co.funded_at>?"); args.append(db.now() - 183 * 86400)
-    if posted: where.append("coalesce(j.posted_at,j.first_seen)>?"); args.append(db.now() - posted * 86400)
-    if v := _split(level): where.append("(" + _any("j.levels", v, args) + " OR j.levels='[]')")
-    if auth == "hide_us": where.append("j.auth<>'us_person'")
-    if auth == "hide_both": where.append("j.auth NOT IN ('us_person','no_sponsor')")
-    if v := _split(source):
+    if f.funded: where.append("co.funded_at>?"); args.append(db.now() - 183 * 86400)
+    if f.posted: where.append("coalesce(j.posted_at,j.first_seen)>?"); args.append(db.now() - f.posted * 86400)
+    if v := _split(f.level): where.append("(" + _any("j.levels", v, args) + " OR j.levels='[]')")
+    if f.auth == "hide_us": where.append("j.auth<>'us_person'")
+    if f.auth == "hide_both": where.append("j.auth NOT IN ('us_person','no_sponsor')")
+    if v := _split(f.source):
         parts = []
         for x in v:
             parts.append("s.source=? OR s.source LIKE ?"); args += [x, x + ":%"]
         where.append("EXISTS(SELECT 1 FROM job_sources s WHERE s.job_id=j.id AND (" + " OR ".join(parts) + "))")
-    if status == "none": where.append("a.status IS NULL AND j.active=1")
-    elif v := _split(status): where.append(f"a.status IN ({','.join('?' * len(v))})"); args += v
-    if company: where.append("j.company_key=?"); args.append(company)
-    if min_score: where.append("j.score>=?"); args.append(min_score)
+    if f.status == "none": where.append("a.status IS NULL AND j.active=1")
+    elif v := _split(f.status): where.append(f"a.status IN ({','.join('?' * len(v))})"); args += v
+    if f.company: where.append("j.company_key=?"); args.append(f.company)
+    if f.min_score: where.append("j.score>=?"); args.append(f.min_score)
+    if f.pay: where.append("j.salary<>''")
+    if f.due: where.append("j.deadline>=date('now')")
+    if f.new: where.append("j.first_seen>?"); args.append(prev or db.now())
+    return " AND ".join(where), args
+
+
+def _rows(c, where: str, args: list, order: str, limit: int, offset: int = 0) -> list[dict]:
+    prev = db.get_kv(c, "visits", {}).get("previous")
+    rows = c.execute(f"""SELECT j.id,j.company,j.company_key,j.title,j.locations,j.remote,j.categories,j.terms,j.levels,j.auth,j.salary,j.deadline,j.posted_at,j.first_seen,j.active,j.closed_at,j.score,j.match,
+        co.size,co.funding,co.funded_at,co.yc_batch,a.status {_FROM} WHERE {where} ORDER BY {order}, j.id LIMIT ? OFFSET ?""", (*args, limit, offset)).fetchall()
+    out = []
+    for r in rows:
+        j = pipeline.decode(r)
+        m = j.pop("match")
+        n = len(m.get("matched", []))
+        out.append(j | {"new": bool(prev and r["first_seen"] > prev), "has_desc": m.get("confidence") == "full", "skills_have": n, "skills_all": n + len(m.get("missing", []))})
+    return out
+
+
+@app.get("/api/jobs")
+def list_jobs(f: Annotated[Filters, Depends()], sort: str = "match", offset: int = 0, limit: int = 60):
+    with db.connect() as c:
+        where, args = _where(f, db.get_kv(c, "visits", {}).get("previous"))
+        return {"total": c.execute(f"SELECT count(*) {_FROM} WHERE {where}", args).fetchone()[0], "jobs": _rows(c, where, args, _ORDER.get(sort, _ORDER["match"]), min(limit, 200), offset)}
+
+
+def _tally(c, column: str, where: str, args: list) -> Counter:
+    """How many postings carry each value of a list-valued column."""
+    n = Counter()
+    for v, k in c.execute(f"SELECT {column}, count(*) {_FROM} WHERE {where} GROUP BY 1", args):
+        vals = json.loads(v) if v and v[:1] == "[" else [x for x in (v or "").split(",") if x]
+        for x in vals or ["none"]:
+            n[x] += k
+    return n
+
+
+@app.get("/api/facets")
+def facets(f: Annotated[Filters, Depends()]):
+    """Counts beside each filter option, given every other active filter."""
     with db.connect() as c:
         prev = db.get_kv(c, "visits", {}).get("previous")
-        if new: where.append("j.first_seen>?"); args.append(prev or db.now())
-        base = f"FROM jobs j LEFT JOIN companies co ON co.key=j.company_key LEFT JOIN applications a ON a.job_id=j.id WHERE {' AND '.join(where)}"
-        total = c.execute(f"SELECT count(*) {base}", args).fetchone()[0]
-        rows = c.execute(f"""SELECT j.id,j.company,j.company_key,j.title,j.locations,j.remote,j.categories,j.terms,j.auth,j.salary,j.deadline,j.posted_at,j.first_seen,j.active,j.score,
-            j.description<>'' has_desc,co.size,co.funding,co.funded_at,co.yc_batch,a.status {base} ORDER BY {_ORDER.get(sort, _ORDER['match'])}, j.id LIMIT ? OFFSET ?""", (*args, min(limit, 200), offset)).fetchall()
-    return {"total": total, "jobs": [pipeline.decode(r) | {"new": bool(prev and r["first_seen"] > prev)} for r in rows]}
+        out = {}
+        for key, col in (("category", "j.categories"), ("term", "j.terms"), ("country", "j.countries"), ("level", "j.levels"), ("size", "coalesce(nullif(co.size,''),'unknown')"), ("status", "coalesce(a.status,'none')")):
+            out[key] = _tally(c, col, *_where(f.model_copy(update={key: ""}), prev))
+        # A posting that doesn't state a level is shown for every level, so count it that way.
+        anyone = out["level"].pop("none", 0)
+        out["level"] = {k: out["level"][k] + anyone for k in ("undergrad", "masters", "phd", "mba")}
+        for key in ("remote", "funded", "pay", "due", "new"):
+            out[key] = c.execute("SELECT count(*) {} WHERE {}".format(_FROM, (w := _where(f.model_copy(update={key: True}), prev))[0]), w[1]).fetchone()[0]
+        return out
+
+
+@app.get("/api/home")
+def home():
+    with db.connect() as c:
+        p, visits = db.profile(c), db.get_kv(c, "visits", {})
+        prev = visits.get("previous")
+        base = Filters(category=",".join(p["categories"]), country=",".join(p["countries"]))
+        where, args = _where(base, prev)
+        n = lambda f: c.execute("SELECT count(*) {} WHERE {}".format(_FROM, (w := _where(f, prev))[0]), w[1]).fetchone()[0]
+        todo = where + " AND a.status IS NULL"
+        since = max(prev or 0, db.now() - 7 * 86400)
+        fresh = _rows(c, todo + " AND j.first_seen>?", args + [since], _ORDER["match"], 8)
+        apps = _applications(c)
+        term_where, term_args = _where(Filters(category=base.category, country=base.country), prev)
+        companies = c.execute(f"SELECT j.company_key key,min(j.company) name,count(*) n,max(j.score) best {_FROM} WHERE {where} GROUP BY 1 ORDER BY n DESC LIMIT 10", args).fetchall()
+        return {
+            "counts": {"open": n(Filters()), "yours": n(base), "strong": n(base.model_copy(update={"min_score": 80})), "new": n(base.model_copy(update={"new": True})) if prev else None,
+                       "week": n(base.model_copy(update={"posted": 7}))},
+            "fresh": fresh, "is_fresh": bool(fresh), "top": [] if fresh else _rows(c, todo, args, _ORDER["match"], 8),
+            "deadlines": _rows(c, where + " AND (a.status IS NULL OR a.status='saved') AND j.deadline BETWEEN date('now') AND date('now','+21 days')", args, "j.deadline, j.score DESC", 8),
+            "follow_up": [a for a in apps if a["follow_up"] and a["follow_up"] <= date.today().isoformat() and a["status"] not in ("offer", "rejected")],
+            "closed": [a for a in apps if not a["active"] and a["status"] == "saved"], "tracked": Counter(a["status"] for a in apps),
+            "fields": _tally(c, "j.categories", *_where(Filters(country=base.country), prev)), "terms": _tally(c, "j.terms", term_where, term_args),
+            "companies": [dict(r) for r in companies], "history": db.get_kv(c, "history", [])[-1:], "shared": (db.get_kv(c, "snapshot", {}) or {}).get("built_at"),
+            "previous_visit": prev,
+        }
 
 
 def _job(c, job_id: int) -> dict:
@@ -252,8 +348,22 @@ def get_job(job_id: int):
         j = _job(c, job_id)
         co = c.execute("SELECT * FROM companies WHERE key=?", (j["company_key"],)).fetchone()
         a = c.execute("SELECT * FROM applications WHERE job_id=?", (job_id,)).fetchone()
+        links = [dict(r) for r in c.execute("SELECT source,url,direct,active FROM job_sources WHERE job_id=? ORDER BY direct DESC, source", (job_id,))]
+        for l in links:
+            kind, _, slug = l["source"].partition(":")
+            row = c.execute("SELECT polled_at FROM boards WHERE kind=? AND slug=?", (kind, slug)).fetchone() if slug else c.execute("SELECT ran_at FROM source_status WHERE name=?", (kind,)).fetchone()
+            l["checked_at"] = row[0] if row else None
+        live = "j.active=1 AND j.hidden=0 AND j.term_past=0 AND coalesce(co.hidden,0)=0 AND a.status IS NULL AND j.id<>?"
+        like: list = []
+        same_field = _any("j.categories", j["categories"][:1], like)
+        similar = [x for x in _rows(c, live + " AND j.company_key<>? AND j.score>=40 AND " + same_field, [job_id, j["company_key"], *like], _ORDER["match"], 150)
+                   if not j["terms"] or not x["terms"] or set(j["terms"]) & set(x["terms"])]
+        mine = set(j["skills"])
+        skills = {r[0]: set(json.loads(r[1])) for r in c.execute(f"SELECT id,skills FROM jobs WHERE id IN ({','.join('?' * len(similar))})", [x["id"] for x in similar])}
+        similar.sort(key=lambda x: (-len(mine & skills[x["id"]]) / (len(mine | skills[x["id"]]) or 1), -x["score"]))
         return j | {
-            "links": [dict(r) for r in c.execute("SELECT source,url,direct,active FROM job_sources WHERE job_id=? ORDER BY direct DESC, source", (job_id,))],
+            "similar": similar[:4], "same_company": _rows(c, live + " AND j.company_key=?", [job_id, j["company_key"]], _ORDER["match"], 4),
+            "links": links,
             "company_info": dict(co) if co else None, "application": dict(a) if a else None,
             "documents": [dict(r) | {"content": None} for r in c.execute("SELECT * FROM documents WHERE job_id=? ORDER BY id DESC", (job_id,))],
             "events": [dict(r) for r in c.execute("SELECT at,status FROM app_events WHERE job_id=? ORDER BY id", (job_id,))],
@@ -325,7 +435,7 @@ def hide_company(key: str, body: Flag):
 
 
 @app.get("/api/companies")
-def companies(q: str = "", view: str = "funded", hardware: bool = False, offset: int = 0):
+def companies(q: str = "", view: str = "funded", hardware: bool = False, hiring: bool = False, offset: int = 0):
     where, args = ["co.hidden=0"], []
     where.append({"funded": f"co.funded_at>{db.now() - 183 * 86400}", "yc": "co.yc_batch<>'' AND co.hiring=1"}.get(view, "(co.funded_at IS NOT NULL OR co.yc_batch<>'')"))
     if q: where.append("(co.name LIKE ? OR co.about LIKE ? OR co.tags LIKE ? OR co.location LIKE ?)"); args += [f"%{q}%"] * 4
@@ -333,6 +443,7 @@ def companies(q: str = "", view: str = "funded", hardware: bool = False, offset:
         where.append("(" + " OR ".join(["co.tags LIKE ? OR co.about LIKE ?"] * 7) + ")")
         for w in ("robot", "hardware", "drone", "semiconductor", "aerospace", "manufactur", "sensor"):
             args += [f"%{w}%"] * 2
+    if hiring: where.append("EXISTS(SELECT 1 FROM jobs j WHERE j.company_key=co.key AND j.active=1 AND j.hidden=0 AND j.term_past=0)")
     with db.connect() as c:
         total = c.execute(f"SELECT count(*) FROM companies co WHERE {' AND '.join(where)}", args).fetchone()[0]
         rows = c.execute(f"""SELECT co.*,(SELECT count(*) FROM jobs j WHERE j.company_key=co.key AND j.active=1 AND j.hidden=0 AND j.term_past=0) open FROM companies co WHERE {' AND '.join(where)}

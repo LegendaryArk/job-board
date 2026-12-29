@@ -93,3 +93,20 @@ def test_ai_errors_are_readable(web, monkeypatch):
     monkeypatch.setattr(ai, "extract_fields", boom)
     r = web.post(f"/api/jobs/{clip(web)['id']}/letter", json={})
     assert r.status_code == 502 and r.json()["detail"] == "Claude declined this request."
+
+
+def test_home_facets_and_detail(web):
+    a = clip(web); clip(web, url="https://x.co/2", title="Embedded Software Intern", company="Other", location="Toronto, ON", description="RTOS, SPI and C")
+    clip(web, url="https://x.co/3", title="Finance Intern", company="Bank", location="Austin, TX", description="Excel")
+    web.put("/api/profile", json={"categories": ["embedded"], "countries": ["CA"]})
+    h = web.get("/api/home").json()
+    assert h["counts"]["open"] == 3 and h["counts"]["yours"] == 2 and h["fields"] == {"embedded": 2} | ({"swe": 1} if "swe" in h["fields"] else {})
+    f = web.get("/api/facets?category=embedded").json()
+    assert f["category"]["business"] == 1 and f["country"] == {"CA": 2} and f["status"] == {"saved": 2}
+    for key in ("category=embedded", "country=US", "size=unknown", "level=phd", "pay=true", "due=true"):       # each count equals the list it leads to
+        k, v = key.split("="); got = web.get("/api/facets").json()[k]
+        assert (got if isinstance(got, int) else got.get(v, 0)) == web.get(f"/api/jobs?{key}").json()["total"], key
+    d = web.get(f"/api/jobs/{a['id']}").json()
+    assert "similar" in d and d["same_company"] == []
+    web.put(f"/api/jobs/{a['id']}/application", json={"status": "applied", "follow_up": "2020-01-01"})
+    assert [x["company"] for x in web.get("/api/home").json()["follow_up"]] == ["AMD"]
