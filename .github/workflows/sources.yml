@@ -1,0 +1,47 @@
+# Tests every source once a week, retires dead ones and looks for new ones.
+# Changes are committed to config/sources.yaml, so each one can be reviewed or reverted.
+name: Check sources
+on:
+  schedule:
+    - cron: "41 7 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [jobboard/sourcecheck.py, .github/workflows/sources.yml]
+permissions:
+  contents: write
+concurrency:
+  group: sources
+jobs:
+  sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      JOBBOARD_SNAPSHOT: "off"
+    steps:
+      - run: echo "JOBBOARD_DATA=$RUNNER_TEMP/jobboard" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e '.[dev]'
+      - name: Load current postings, to see what a new list would add
+        run: .github/scripts/restore.sh
+      - name: Check sources
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: jobboard sources --write | tee "$RUNNER_TEMP/report.md" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Test
+        run: python -m pytest -q
+      - name: Commit changes
+        run: |
+          if git diff --quiet config/sources.yaml; then echo "No changes."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          { echo "Update sources"; echo; grep -E '^- (\*\*|Warning)' "$RUNNER_TEMP/report.md" || true; } > "$RUNNER_TEMP/message"
+          git add config/sources.yaml
+          git commit -qF "$RUNNER_TEMP/message"
+          git pull -q --rebase origin main
+          git push -q origin HEAD:main
