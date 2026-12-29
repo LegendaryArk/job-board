@@ -44,7 +44,6 @@ news:
   - {url: 'https://betakit.com/feed/'}
   - {url: 'https://www.therobotreport.com/feed/'}
   - {url: 'https://www.eu-startups.com/feed/'}
-  - {url: 'https://tech.eu/feed/', strikes: 1}
   - {url: 'https://www.geekwire.com/startups/feed/'}
   - {url: 'https://www.alleywatch.com/feed/'}
   - {url: 'https://techstartups.com/feed/'}
@@ -54,6 +53,7 @@ boards:
   - {company: Stripe, board: 'greenhouse:stripe'}
   - {company: Databricks, board: 'greenhouse:databricks'}
 
-retired: []
+retired:
+  - {url: 'https://tech.eu/feed/', reason: tech.eu refused the request (HTTP 403), 'on': '2026-12-29'}
 
 ignored: []
